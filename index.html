@@ -827,7 +827,7 @@ table.ps-table tr.ps-assist td.assist-label{ font-weight: 700; }
     <p>Inserisci la scadenza del certificato medico nei dati del giocatore. I nomi sono evidenziati in arancione quando il certificato scade entro 60 giorni e in rosso quando è già scaduto. In <b>Rosa</b> premi <b>Certificati in scadenza</b> per vedere e stampare l’elenco, che comprende anche i certificati scaduti.</p>
 
     <h3 id="help-match">Dati gara e PDF</h3>
-    <p>Nella scheda <b>Gara</b> imposta tipo, competizione, girone, giornata, squadre, data, ora e luogo. L’orario di convocazione viene proposto 45 minuti prima della gara se non ne inserisci uno; puoi modificarlo. Compila ritrovo e note per la bacheca quando servono.</p>
+    <p>Nella scheda <b>Gara</b> imposta tipo, competizione, girone, giornata, squadre, data, ora e luogo. L’orario di convocazione viene proposto 45 minuti prima della gara se non ne inserisci uno; puoi modificarlo. La nota automatica per la bacheca usa il campo <b>Ritrovo</b>; puoi anche modificarla a mano, ad esempio per un ritrovo a Campolongo prima di una trasferta.</p>
     <p>Nella scheda <b>Documenti</b> usa <b>PDF distinta FIGC</b> per il modulo gara e <b>PDF convocazione</b> per il foglio da esporre. Su computer e Android si apre la stampa del browser: scegli <b>Salva come PDF</b> (su Android nel menu di stampa). Su iPhone e iPad l’app crea direttamente il PDF: premi <b>Condividi o salva</b> e scegli “Salva su File”, WhatsApp, Mail oppure “Stampa”. Controlla l’anteprima prima di stampare.</p>
 
     <h3 id="help-staff">Dirigenti e staff</h3>
@@ -838,6 +838,7 @@ table.ps-table tr.ps-assist td.assist-label{ font-weight: 700; }
 
     <h3 id="help-data">Salvataggio, backup e nuova gara</h3>
     <p>Le modifiche vengono salvate automaticamente. Con Supabase configurato, rosa, staff e dati società sono condivisi; la convocazione è privata per ciascun account. Senza Supabase, i dati restano nel browser in uso. Per sicurezza, tocca il tuo profilo in alto a destra e usa <b>Scarica dati</b> per creare una copia JSON; <b>Ripristina dati</b> carica una copia e sostituisce rosa, staff e dati società correnti.</p>
+    <p>Nel menu del profilo, <b>Scarica convocazione</b> e <b>Importa convocazione</b> salvano e ripristinano solo la gara corrente, inclusi convocati e staff selezionato. L'importazione sostituisce la convocazione corrente, senza modificare rosa, staff o società. Il file richiede la stessa anagrafica: i nominativi selezionati devono essere ancora presenti e invariati.</p>
     <p><b>Nuova gara</b> (in fondo alla scheda Gara) azzera i dati della partita e i convocati, ma mantiene la rosa, i dati della società e l’anagrafica staff.</p>
     <p>Se lo stesso account è aperto su più dispositivi, solo il primo può modificare; gli altri sono in sola lettura finché non premi <b>Modifica da questo dispositivo</b>.</p>
   </div>
@@ -863,9 +864,12 @@ table.ps-table tr.ps-assist td.assist-label{ font-weight: 700; }
               <div class="row-btn plain" style="cursor:default;"><span class="lbl">Tema</span><button class="theme-toggle" id="themeToggle" type="button" onclick="toggleTheme()" aria-label="Passa alla modalità scura" title="Passa alla modalità scura" aria-pressed="false">🌙</button></div>
               <button type="button" class="row-btn" onclick="downloadData()"><span class="lbl">Scarica dati</span><span class="trail">⬇︎</span></button>
               <button type="button" class="row-btn" onclick="uploadDataClick()"><span class="lbl">Ripristina dati…</span><span class="trail">⬆︎</span></button>
-              <button type="button" class="row-btn destructive" onclick="closeSettingsMenu(); logout()"><span class="lbl" style="color:inherit">Esci</span></button>
+              <button type="button" class="row-btn" onclick="downloadMatch()"><span class="lbl">Scarica convocazione</span><span class="trail">⬇︎</span></button>
+              <button type="button" class="row-btn" onclick="uploadMatchClick()"><span class="lbl">Importa convocazione…</span><span class="trail">⬆︎</span></button>
+              <button type="button" class="row-btn destructive" id="logoutButton" onclick="closeSettingsMenu(); logout()"><span class="lbl" style="color:inherit">Esci</span></button>
             </div>
             <input type="file" id="uploadDataInput" accept="application/json,.json" hidden onchange="uploadDataFile(this)">
+            <input type="file" id="uploadMatchInput" accept="application/json,.json" hidden onchange="uploadMatchFile(this)">
           </div>
         </div>
       </div>
@@ -1285,6 +1289,128 @@ function uploadDataFile(input){
   };
   reader.readAsText(file);
 }
+const MATCH_TEXT_FIELDS = ['tipo', 'denom', 'girone', 'giornata', 'ospitante', 'ospite', 'data', 'ora', 'luogo', 'ritrovo', 'orarioConvocazione', 'assegnaNumeri', 'noteBacheca'];
+const MATCH_STAFF_FIELDS = ['staffDirigente', 'staffDirigente2', 'staffMedico', 'staffAllenatore', 'staffAllenatore2', 'staffMassaggiatore'];
+function matchExportData(){
+  const payload = {};
+  MATCH_TEXT_FIELDS.forEach(key => { if(typeof match[key] === 'string') payload[key] = match[key]; });
+  if(typeof match.noteBachecaManuale === 'boolean') payload.noteBachecaManuale = match.noteBachecaManuale;
+  payload.rows = match.rows.map(row => row.type === 'blank' ? { type: 'blank' } : { type: 'player', id: row.id });
+  ['capitanoId', 'vcapId', ...MATCH_STAFF_FIELDS].forEach(key => { payload[key] = match[key] || null; });
+  const players = payload.rows.filter(row => row.type === 'player').map(row => {
+    const player = roster.find(p => p.id === row.id);
+    if(!player) throw new Error('Un giocatore convocato non è presente nella rosa.');
+    return { id: player.id, nome: player.nome };
+  });
+  const staff = [...new Set(MATCH_STAFF_FIELDS.map(key => payload[key]).filter(Boolean).map(String))].map(id => {
+    const person = staffRoster.find(s => String(s.id) === id);
+    if(!person) throw new Error('Un componente dello staff convocato non è presente nell’anagrafica.');
+    return { id: person.id, nome: person.nome };
+  });
+  return { app: 'campolongo-team-sheet', type: 'convocazione', version: 1, payload, references: { players, staff } };
+}
+function validateMatchImport(data){
+  const invalid = () => { throw new Error('File non valido: seleziona una convocazione esportata dall’app.'); };
+  const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  if(!object(data) || data.app !== 'campolongo-team-sheet' || data.type !== 'convocazione' || data.version !== 1 ||
+     !object(data.payload) || !object(data.references) || !Array.isArray(data.references.players) || !Array.isArray(data.references.staff)) invalid();
+  const payload = data.payload;
+  for(const key of MATCH_TEXT_FIELDS){
+    if(key in payload && typeof payload[key] !== 'string') invalid();
+  }
+  if('noteBachecaManuale' in payload && typeof payload.noteBachecaManuale !== 'boolean') invalid();
+  if(payload.noteBachecaManuale && typeof payload.noteBacheca !== 'string') invalid();
+  if('tipo' in payload && !['Campionato', 'Amichevole', 'Torneo', 'Coppa', 'Altro'].includes(payload.tipo)) invalid();
+  if('assegnaNumeri' in payload && !['SI', 'NO'].includes(payload.assegnaNumeri)) invalid();
+  for(const key of ['ora', 'orarioConvocazione']){
+    if(payload[key] && !/^([01]\d|2[0-3]):[0-5]\d$/.test(payload[key])) invalid();
+  }
+  if(payload.data && !/^\d{4,}-\d{2}-\d{2}$/.test(payload.data)) invalid();
+  if(!Array.isArray(payload.rows) || payload.rows.length > 20) invalid();
+  const ids = new Set();
+  for(const row of payload.rows){
+    if(!object(row) || !['blank', 'player'].includes(row.type)) invalid();
+    if(row.type === 'player'){
+      if(!Number.isSafeInteger(row.id) || row.id <= 0 || ids.has(row.id)) invalid();
+      ids.add(row.id);
+    }
+  }
+  const validId = id => id === null || (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) ||
+    (typeof id === 'string' && /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)));
+  for(const key of ['capitanoId', 'vcapId', ...MATCH_STAFF_FIELDS]){
+    if(!validId(payload[key])) invalid();
+  }
+  if((payload.capitanoId && !ids.has(Number(payload.capitanoId))) ||
+     (payload.vcapId && !ids.has(Number(payload.vcapId))) ||
+     (payload.capitanoId && payload.vcapId && Number(payload.capitanoId) === Number(payload.vcapId))) invalid();
+  const staffIds = new Set(MATCH_STAFF_FIELDS.map(key => payload[key]).filter(Boolean).map(Number));
+  const checkReferences = (references, expected, archive) => {
+    const seen = new Set();
+    for(const ref of references){
+      if(!object(ref) || !Number.isSafeInteger(ref.id) || ref.id <= 0 || typeof ref.nome !== 'string' ||
+         !expected.has(ref.id) || seen.has(ref.id)) invalid();
+      seen.add(ref.id);
+      if(!archive.some(item => item.id === ref.id && item.nome === ref.nome)){
+        throw new Error('Importazione impossibile: un convocato o componente dello staff non corrisponde all’anagrafica attuale. La rosa e la convocazione non sono state modificate.');
+      }
+    }
+    if(seen.size !== expected.size) invalid();
+  };
+  checkReferences(data.references.players, ids, roster);
+  checkReferences(data.references.staff, staffIds, staffRoster);
+  const result = {};
+  MATCH_TEXT_FIELDS.forEach(key => { if(key in payload) result[key] = payload[key]; });
+  if('noteBachecaManuale' in payload) result.noteBachecaManuale = payload.noteBachecaManuale;
+  result.rows = payload.rows.map(row => row.type === 'blank' ? { type: 'blank' } : { type: 'player', id: row.id });
+  ['capitanoId', 'vcapId', ...MATCH_STAFF_FIELDS].forEach(key => { result[key] = payload[key]; });
+  return result;
+}
+function downloadMatch(){
+  closeSettingsMenu();
+  try{
+    const data = matchExportData();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `campolongo_convocazione_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }catch(e){
+    alert(`Download convocazione non riuscito. ${e.message}`);
+  }
+}
+function uploadMatchClick(){
+  closeSettingsMenu();
+  if(isReadOnly()){ alert(READ_ONLY_MESSAGE); return; }
+  document.getElementById('uploadMatchInput').click();
+}
+function uploadMatchFile(input){
+  const file = input.files && input.files[0];
+  input.value = '';
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onerror = () => alert('Impossibile leggere il file.');
+  reader.onload = () => {
+    if(isReadOnly()){ alert(READ_ONLY_MESSAGE); return; }
+    let payload;
+    try{
+      payload = validateMatchImport(JSON.parse(reader.result));
+    }catch(e){
+      alert(e instanceof SyntaxError ? 'File non valido: seleziona una convocazione esportata dall’app.' : e.message);
+      return;
+    }
+    if(!confirm('Importare la convocazione? I dati della gara e i convocati attuali saranno sostituiti. Rosa, staff e dati società resteranno invariati.')) return;
+    match = { ...defaultMatch(), ...payload, rosterFilters: { ...match.rosterFilters } };
+    persistMatch();
+    populateMatchFields();
+    renderAll();
+    alert('Convocazione importata. La sincronizzazione segue lo stato mostrato nell’app.');
+  };
+  reader.readAsText(file);
+}
 function showAuthPanel(){
   const needsLogin = CLOUD_ENABLED && !authSession;
   const waitingForData = CLOUD_ENABLED && authSession && !cloudInitialized;
@@ -1299,10 +1425,11 @@ function showAuthPanel(){
 function renderUserMenu(){
   const userMenu = document.getElementById('appUser');
   const user = authSession?.user;
-  userMenu.hidden = !CLOUD_ENABLED || !user;
+  userMenu.hidden = CLOUD_ENABLED && !user;
   if(userMenu.hidden) return;
+  document.getElementById('logoutButton').hidden = !CLOUD_ENABLED;
   document.getElementById('appUserName').textContent =
-    user.user_metadata?.full_name || user.user_metadata?.name || user.user_metadata?.display_name || user.email || 'Utente';
+    user?.user_metadata?.full_name || user?.user_metadata?.name || user?.user_metadata?.display_name || user?.email || 'Dati locali';
   const initials = document.getElementById('avatarInitials');
   if(initials) initials.textContent = (document.getElementById('appUserName').textContent.match(/[A-Za-zÀ-ÿ]/g) || ['U']).slice(0, 1).join('').toUpperCase();
 }
@@ -2002,8 +2129,8 @@ function onTeamChange(){
 }
 function onMatchChange(){
   const previousAutoNote = buildBachecaNote();
-  const shouldUpdateBachecaNote = typeof match.noteBacheca !== 'string' ||
-    match.noteBacheca === previousAutoNote || match.noteBacheca === buildLegacyBachecaNote();
+  const shouldUpdateBachecaNote = !match.noteBachecaManuale && (typeof match.noteBacheca !== 'string' ||
+    match.noteBacheca === previousAutoNote || match.noteBacheca === buildLegacyBachecaNote());
   match.tipo = document.getElementById('g_tipo').value;
   match.denom = document.getElementById('g_denom').value;
   match.girone = document.getElementById('g_girone').value;
@@ -2040,14 +2167,16 @@ function onMatchChange(){
 }
 function onBachecaNoteChange(){
   match.noteBacheca = document.getElementById('g_noteBacheca').value;
+  match.noteBachecaManuale = match.noteBacheca !== buildBachecaNote();
   persistMatch();
   renderBacheca();
 }
 function buildBachecaNote(){
   const ritrovoStr = match.orarioConvocazione || (match.ora ? minusMinutes(match.ora, 45) : '');
-  const ritrovoLine = ritrovoStr && match.ritrovo
-    ? `ENTRO LE ORE ${ritrovoStr} C/O ${match.ritrovo.toUpperCase()}`
-    : (ritrovoStr ? `ENTRO LE ORE ${ritrovoStr}` : 'RITROVO DA CONFERMARE');
+  const ritrovo = (match.ritrovo || '').trim();
+  const ritrovoLine = ritrovoStr
+    ? `ENTRO LE ORE ${ritrovoStr}${ritrovo ? ` C/O ${ritrovo.toUpperCase()}` : ''}`
+    : (ritrovo ? `RITROVO C/O ${ritrovo.toUpperCase()} (ORARIO DA CONFERMARE)` : 'RITROVO DA CONFERMARE');
   return `${ritrovoLine}\nRICORDARSI DI PORTARE SEMPRE CON VOI IL DOCUMENTO DI IDENTITÀ`;
 }
 function buildLegacyBachecaNote(){
@@ -2058,7 +2187,9 @@ function buildLegacyBachecaNote(){
   return `${ritrovoLine}\nRICORDARSI DI PORTARE SEMPRE CON VOI IL DOCUMENTO DI IDENTITÀ`;
 }
 function ensureBachecaNote(){
-  if(typeof match.noteBacheca !== 'string' || match.noteBacheca === buildLegacyBachecaNote()){
+  const oldWithoutTime = 'RITROVO DA CONFERMARE\nRICORDARSI DI PORTARE SEMPRE CON VOI IL DOCUMENTO DI IDENTITÀ';
+  if(!match.noteBachecaManuale && (typeof match.noteBacheca !== 'string' || match.noteBacheca === buildLegacyBachecaNote() ||
+     (!match.orarioConvocazione && !match.ora && match.noteBacheca === oldWithoutTime))){
     match.noteBacheca = buildBachecaNote();
     return true;
   }

@@ -13,6 +13,12 @@ The first signed-in user can initialize an empty shared roster record from that 
 
 If Supabase is not configured, the app remains in local-only mode.
 
+## Convocazioni e nota bacheca
+
+Nel menu utente, **Scarica convocazione** esporta la gara corrente in JSON, compresi l'ordine dei convocati, capitano, vice e staff selezionato. **Importa convocazione** sostituisce la gara corrente dopo conferma e sincronizza la convocazione privata; rosa, anagrafica staff e dati della società non vengono modificati. Il file contiene solo i dati della gara e gli identificativi e nomi dei convocati e dello staff selezionato, non l'archivio completo. L'importazione richiede la stessa anagrafica: identificativi e nomi dei selezionati devono ancora corrispondere.
+
+La nota automatica della bacheca usa il campo **Ritrovo**, distinto dal luogo della gara, anche quando l'orario non è ancora indicato. La nota modificata manualmente resta invariata al cambio dei dati gara.
+
 ## Sessioni multiple dello stesso account
 
 Se lo stesso account è aperto su più dispositivi, solo la prima sessione aperta può modificare i dati; le altre sono in **sola lettura** (consultazione, filtri, stampe e lista WhatsApp restano disponibili) e si aggiornano automaticamente ogni 30 secondi. Il ruolo di modifica passa a un'altra sessione quando la prima esce, resta inattiva per 90 secondi oppure quando da un'altra sessione si preme **Modifica da questo dispositivo**, che disconnette le altre. Account diversi non si bloccano a vicenda.

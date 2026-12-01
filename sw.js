@@ -1,4 +1,4 @@
-const CACHE_NAME = 'campolongo-team-sheet-v3';
+const CACHE_NAME = 'campolongo-team-sheet-v4';
 const APP_SHELL = [
   './',
   './index.html',
